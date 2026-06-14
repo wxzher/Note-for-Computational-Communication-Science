@@ -1,0 +1,223 @@
+---
+title: "Lecture 04"
+author:
+  - Xiaozhen Wu
+documentclass: ctexart
+geometry: "left=2.5cm,right=2cm,top=3cm,bottom=2.5cm"
+output:
+  rticles::ctex:
+    fig_caption: yes
+    number_sections: yes
+    toc: yes
+classoption: "hyperref,"
+---
+
+# 机器学习初步
+
+## 社会科学里面的数据分析
+
+-   社会科学里的数据分析在意的解释，我么根据理论和观察提出某种断言， 利用统计学来检验这个断言是不是足够可靠。
+    -   重点在算到底有没有影响，而不是R方，影响了多少。
+    -   因为社会科学问题更想扔气球而不是扔铅球。
+-   数据科学则更多指向预测：再来一个新的案例，我们 能推断它的结果（预测变量上的数值）
+-   弗里得曼，如果某理论能做到成功解释，那就能用来预测；如果某理论能够成功预测，也可说是解释了。
+-   社会科学需要接受社会科学的挑战。
+
+## 数据分析的目的
+
+-   描述：说明数据的特征和趋势
+-   解释（推断）：推断性数据分析主要是假设检验。
+-   预测（估计）：对新数据的可能性的预测，要求尽可能贴近新数据的真实值。一般两种
+    -   理论驱动（第一性原则）：利用理论、经验和推断技术，建立一个解释性的机制模型，从而得到一个依赖于前提条件的方程。e.g. 万有引力和牛顿力学
+    -   数据驱动（机器学习）：不在意前提假设，直接从已有数据中发现模式和规律
+
+## 不同目的之间的关系
+
+-   同一个模型可能用于不同数据分析的目的：线性回归可以描述、解释、预测
+-   描述是基础。如果描述不准确，后续的解释和预测都容易出现问题。
+-   模型之间可能也会有矛盾 ，解释往往不涉及预测。但是如果解释的假设检验通过，但预测能力非常差，这时候我们认为这个解释模型有极大危险，换句话说，我们不能太依赖p值。
+
+## 机器学习（数据驱动的分析）的类型
+
+-   监督学习：有因变量（预测变量、结果变量）的历史值，包括回归、决策树、神经网络、一般有两个类别。
+    -   回归：返回的数值结果，比如预测身高、体重、收入
+    -   分类：返回有序或者无序的定型结果，比如预测性别、信用评级。
+-   无监督学习：没有标签，没有预测变量的历史值，包括聚类分析，主成分分析等。
+
+## 数据分析的流程
+
+-   数据获取：收集数据
+-   数据清晰：了解数据本身的情况，做好数据准备，划分训练集、验证集、测试集
+-   数据建模（机器学习）
+  -   探索性数据分析：数值分析、可视化
+  -   特征工程：将原始数据转化为更好的表达问题本质的特征
+  -   模型选择和训练：选择恰当的模型（可以多个），在训练集上训练模型参数
+  -   模型评估与测试：在验证集上调整参数，在测试集上衡量模型效果。
+
+# 数据集的划分
+
+## 模型的性能
+
+-   前面回归的残差告诉我们模型拟合的效果。
+-   在原有数据上的表现，不代表在新数据上的性能。
+  -   欠拟合（偏差大）：对原有数据学习的不够，导致模型表现不好，模拟题没做完就上考场
+  -   过拟合（方差大）：对原有数据学习太多，甚至把噪声也放入了模型，模拟题背下来，但是换套题就不行了。
+
+- 如何判断过拟合或者欠拟合？
+  - 留出部分数据
+  
+## 数据划分
+
+- 一分为三
+  - 训练集：用来训练模型参数，做好拟合。课本
+  - 验证集（非必需）：用这部分数据来训练模型的超参数，看看超参数的选择是否合理（常见于深度学习）。作业
+  - 测试集：用这部分数据（模型之前没见过）测试模型的效果，评估模型在测试集上的预测好不好。考试
+- 一般划分为6:2:2或7:2:1。有时候数据特别宝贵，可以用交叉验证
+## 留出法交叉验证
+
+随机留出一部分数据作为测试集，使用剩余数据训练模型。_
+- 留出验证法：随机留出一部分数据作为测试集，使用剩余的数据训练模型
+- 需要提前确定比例：测试集太小，性能评估不稳定；测试集太大，训练不充分
+```{r}
+
+# install.packages("tidymodels") #安装包
+library(tidymodels) # 加载包
+set.seed(206) #随机数种子
+media_split <- initial_split(media,prop=0.8,strata = internet);media_split #分层划分
+media_train <- training(media_split) #获取划分结果
+media_test  <-  testing(media_split)
+dim(media_train)
+```
+## 验证集
+```{r}
+# 70% 训练集，20% 验证集，10%测试集
+media_val_split <- initial_validation_split(media, prop = c(0.7, 0.2))
+media_val_split
+#提取数据
+media_val_train <- training(media_val_split)
+media_val_test <- testing(media_val_split)
+media_val_val <- validation(media_val_split)
+dim(media_val_val)
+```
+
+## 验证集
+```{r}
+# 70% 训练集，20% 验证集，10%测试集
+media_val_split <- initial_validation_split(media, prop = c(0.7, 0.2))
+media_val_split
+#提取数据
+media_val_train <- training(media_val_split)
+media_val_test <- testing(media_val_split)
+media_val_val <- validation(media_val_split)
+dim(media_val_val)
+```
+
+## k-折交叉验证
+- k−折交叉验证：随机将数据集划分为k个大小相似的子集，然后每次保留一个作为测试集，其余为训练集，所有子集轮流做一次测试集
+- 相当于k次留出法，但是又和使用 k次留出法不一样：一个样本只做一次测试集
+```{r}
+set.seed(206) #随机数种子
+media_k_fold<- vfold_cv(media,v=10,strata = internet) #分层划分
+media_k_fold
+```
+
+
+# tidymodels
+
+## parsnip方法
+
+
+### lm 方法
+```{r}
+mod4 <- lm(formula = internet ~ gender+age+education, data = media_train)
+mod4 %>% tidy()
+```
+
+### glmnet
+```{r}
+#install.packages("glmnet")
+library(glmnet)
+output_vector <- media_train$internet
+input_matrix <- model.matrix(~ gender +age  + education, data = media_train)#分类变量自动处理为虚拟变量
+mod5 <- glmnet(x = input_matrix, y = output_vector, family = "gaussian",alpha = 1, lambda = 0,standardize = FALSE)
+coef(mod5,exact=FALSE)
+```
+### parsnip
+
+```{r}
+linear_reg() %>% set_engine("lm") #指定类别lr，再设定引擎
+linear_reg(penalty=1) %>% set_engine("glmnet")  %>% translate()
+
+#如何将代码转换为指定包的语法
+
+## 拟合
+mod6 <- linear_reg() %>% set_engine("lm") %>% 
+  fit(internet ~ gender+age+education, data = media_train)
+mod6 
+
+mod7 <- linear_reg() %>% set_engine("lm") %>% 
+  fit_xy(x=media_train %>% select(gender,age,education),y=media_train$internet)
+mod7 
+
+## 预测
+media_test_small <- media_test %>% slice(1:5)
+predict(mod6, new_data = media_test_small)
+media_test_small %>% select(internet) %>% 
+  bind_cols(predict(mod6, media_test_small)) %>% 
+  bind_cols(predict(mod6, media_test_small, type = "pred_int")) # 95% 置信区间
+```
+
+去耦合化，不写死。
+
+## 效果评估
+
+```{r}
+media_test_res <- media_test %>% select(internet) %>% 
+  bind_cols(predict(mod6, new_data = media_test)) 
+rmse(media_test_res, truth = internet, estimate = .pred)#均方根误差
+
+ames_metrics <- metric_set(rmse, rsq, mae) # R方和平均绝对误差
+ames_metrics(media_test_res, truth = internet, estimate = .pred)
+```
+
+
+# 朴素贝叶斯
+
+## 朴素贝叶斯实现
+```{r}
+media_1 <- media %>%
+  mutate(useinternet=dplyr::recode(internet, .default="user", "0" = "non-user")) %>%
+  mutate(useinternet=as.factor(useinternet)) #连续数据离散化
+media_1 %>% count(useinternet)
+
+media_1_split <- initial_split(media_1,prop=0.8,strata = useinternet) #分层划分
+media_1_train <- training(media_1_split) #获取划分结果
+media_1_test  <-  testing(media_1_split)
+# install.packages("discrim")
+library(discrim)
+nb_model <- naive_Bayes(mode = "classification") %>%
+  set_engine("naivebayes") %>% 
+  fit_xy(x=media_1_train %>% select(gender,age,education),y=media_1_train$useinternet)
+nb_performance <- media_1_test %>% select(useinternet) %>% 
+  bind_cols(predict(nb_model, media_test))
+nb_performance
+```
+
+
+## 混淆矩阵、精确度、召回率
+
+```{r}
+nb_c_m <- conf_mat(nb_performance, truth = useinternet, estimate = .pred_class);nb_c_m 
+
+tp <- nb_c_m$table["user", "user"]
+fp <- nb_c_m$table["user", "non-user"]
+tn <- nb_c_m$table["non-user", "non-user"]
+fn <- nb_c_m$table["non-user", "user"]
+nb_precision <- tp/(tp+fp);nb_precision
+
+nb_precision1 <- precision(nb_performance,truth = useinternet, estimate=.pred_class,event_level = "second");nb_precision1
+
+nb_recall <- tp/(tp+fn);nb_recall
+```
+
+

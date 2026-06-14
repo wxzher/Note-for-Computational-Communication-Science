@@ -1,0 +1,383 @@
+---
+title: "Lecture 05 机器学习基础"
+author:
+  - Xiaozhen Wu
+documentclass: ctexart
+geometry: "left=2.5cm,right=2cm,top=3cm,bottom=2.5cm"
+output:
+  rticles::ctex:
+    fig_caption: yes
+    number_sections: yes
+    toc: yes
+classoption: "hyperref,"
+---
+
+# 机器学习预测
+- 模型初始化与训练
+- 模型预测
+- 性能评估
+  - classification_metrics()计算指标
+    - truth: 真实标签列（useinternet）。
+    - estimate: 预测类别列（.pred_class，由 predict() 自动生成）。
+    - event_level: 指定正类为第二水平（如 "Yes" 或 1）。
+    
+  - 指标:TP（真阳性）、FP（假阳性）、TN（真阴性）、FN（假阴性）
+    - 准确率（Accuracy）: $$\text{accuracy} = \frac{TP+TN}{TP+FP+TN+FN}$$  
+    - 精确率（Precision）: $$ \text{precision} = \frac{TP}{TP+FP}$$  
+    - 召回率（Recall）: $$ \text{recall} = \frac{TP}{TP+FN}$$  
+    - F1（F1 Score）: $$  \text{F1} = 2 \times \frac{\text{Precision} \times\text{Recall}}{\text{Precision} + \text{Recall}} $$  
+    
+
+```{r eval=TRUE}
+# install.packages("rsample")  # Install the rsample package if not already installed
+# Load required libraries
+library(tidyverse)
+library(rsample)
+library(parsnip)
+library(kernlab)
+library(yardstick)
+# 数据准备
+media <- read_csv("data/media.csv") %>% 
+  mutate(gender = as.factor(gender),age=as.numeric(age),education=as.numeric(education),newspaper=as.numeric(newspaper)) %>% # 因子型、数值型
+   drop_na()
+media_1 <- media %>%
+  mutate(useinternet=dplyr::recode(internet, .default="user", "0" = "non-user")) %>%
+  mutate(useinternet=as.factor(useinternet)) #连续数据离散化
+set.seed(206)
+media_1_split <- initial_split(media_1,prop=0.8,strata = useinternet) #分层划分
+media_1_train <- training(media_1_split) #获取划分结果
+media_1_test  <-  testing(media_1_split)
+```
+
+# 逻辑回归 (Logistic Regression)
+
+## 核心原理
+
+- 从统计学中的回归分析演变而来，专门解决“是/否”问题。
+- 计算一个事件的概率（比如下雨概率70%），再通过阈值（如50%）判断最终类别。
+- Sigmoid函数：把线性计算的结果压缩到0~1之间（类似“压扁一条直线变成S形曲线”）。
+- 适用场景：数据线性可分、需要概率解释时。
+- 局限：无法处理复杂非线性关系（比如天气和下雨的关系不是简单的直线）。
+
+## 公式
+- 普通线性回归：
+$$ y = \beta_0 + \beta_1 x_1 + \beta_2 x_2 + \dots + \beta_n x_n $$
+
+- Sigmoid 变换：
+$$ \text{sigmoid}(y) = \frac{1}{1 + e^{-y}} $$
+
+- 逻辑斯蒂回归：通过 **sigmoid函数** 将线性回归结果映射到 (0,1) 区间，得到概率估计
+$$ P = \frac{1}{1 + e^{-(\beta_0 + \beta_1 x_1 + \beta_2 x_2 + \dots + \beta_n x_n)}} $$
+## 参数估计
+- 使用 **极大似然估计**，最大化对数似然函数：
+
+ $$ \ell(\boldsymbol{\beta}) = \sum_{i=1}^n \left[ y_i \log p(\mathbf{x}_i) + (1-y_i) \log(1-p(\mathbf{x}_i)) \right]$$
+## 优化方法
+- 通常采用 **梯度下降** 更新参数：
+$$
+\beta_j := \beta_j + \alpha \sum_{i=1}^n (y_i - p(\mathbf{x}_i)) x_{ij}
+$$
+
+
+
+```{r}
+# show_engines("logistic_reg") #展示引擎
+
+### 模型初始化
+# 指定使用逻辑回归模型，模式为分类任务（二元分类）。
+lr_model <- logistic_reg(mode = "classification") %>%
+  set_engine("glm") %>%  # 设置底层计算引擎为广义线性模型
+  fit_xy(x=media_1_train %>% select(gender,age,education),
+         y=media_1_train$useinternet)# 传入特征矩阵和响应变量
+### 模型预测
+# 对测试集 media_1_test 进行预测，生成预测类别（默认）或概率。
+# 将真实值（useinternet）与预测结果合并为数据框，用于后续评估。
+lr_performance <- media_1_test %>% select(useinternet) %>% 
+  bind_cols(predict(lr_model, media_1_test)) 
+
+### 性能评估
+# 定义评估指标集合：准确率（accuracy）、精确率（precision）、召回率（recall）和 F1 分数（f_meas）
+# 计算指标。
+classification_metrics <- metric_set(accuracy,precision, recall, f_meas)
+classification_metrics(lr_performance,truth = useinternet, estimate=.pred_class,event_level = "second")
+```
+
+# 支持向量机
+
+## 核心原理
+
+- $D_0$和$D_1$是n维欧氏空间中的两个点集。如果存在n维向量$w$和实数$b$，使得所有属于$D_0$的点$x_i$都有$w^T_{x_i}+b>0$，而对于所有属于$D_1$的点$x_j$则有$w^T_{x_j}+b>0$，则我们称$D_0$和$D_1$线性可分。
+- 寻找两类数据之间的“最大间隔分隔线”：为了找到**最大间隔超平面**，我们可以先选择分离两类数据的两个平行超平面，使得它们之间的距离尽可能大。在这两个超平面范围内的区域称为**间隔（Margin）**
+- 找到最佳分离超平面分离两个集合，接触到这个超平面的集合中的点就被称之为支持向量(Support vector)
+- 关键点：只关心靠近分界线的数据点（支持向量），忽略其他点。
+- 核技巧：如果数据无法用直线分开，可以映射到高维空间变成可分的（类似“把一团乱麻抛到空中，突然能看到一个平面分开”）。
+
+
+  适用场景：小样本、高维数据（如基因数据）。
+
+  局限：计算复杂度高，大数据时较慢。
+
+![svm](img/svm.png){width=60%}
+```{r}
+#install.packages("kernlab")
+#library(kernlab)
+
+### 模型初始化和训练
+svm_model <- svm_linear(cost =1,mode ="classification") %>% 
+  set_engine("kernlab") %>% 
+  fit_xy(x=media_1_train %>% select(gender,age,education),y =media_1_train$useinternet)
+
+### 模型预测
+svm_performance <- media_1_test %>% select(useinternet) %>% 
+  bind_cols(predict(svm_model,media_1_test),
+            predict(svm_model,media_1_test,type = "prob"))
+head(svm_performance)
+# 添加参数 type = "prob" 时，返回每个类别的预测概率（如 P(No) 和 P(Yes)）。
+###  性能
+# Calculate classification metrics
+metrics(
+  svm_performance,
+  truth = useinternet,        # True labels
+  estimate = .pred_class,     # Predicted class labels
+  .pred_user                  # Probability estimates for the "user" class
+)
+```
+
+## 多项式核支持向量机（SVM）
+
+
+### 核心思想
+
+多项式核 SVM 通过**核技巧（Kernel Trick）**将原始特征空间映射到高维空间，从而解决非线性分类问题。其决策函数为：
+
+$$
+f(\mathbf{x}) = \text{sign}\left( \sum_{i=1}^n \alpha_i y_i K(\mathbf{x}_i, \mathbf{x}) + b \right)
+$$
+
+其中：
+- $\alpha_i$ 是支持向量的权重
+- $K(\mathbf{x}_i, \mathbf{x})$ 是多项式核函数
+
+$$
+K(\mathbf{x}_i, \mathbf{x}_j) = (\gamma \langle \mathbf{x}_i, \mathbf{x}_j \rangle + c_0)^d
+$$
+- $d$（`degree`）：多项式阶数（默认=3）
+- $\gamma$（`gamma`）：核参数（默认=1/特征数）
+- $c_0$（`coef0`）：常数项（默认=0）
+```{r}
+svm_poly_model <- svm_poly(cost = 1) %>%
+  set_mode("classification") %>% 
+  set_engine("kernlab") %>% 
+  fit_xy(x=media_1_train %>% select(gender,age,education), 
+         y=media_1_train$useinternet)
+
+svm_poly_performance <- media_1_test %>% select(useinternet) %>% 
+    bind_cols(predict(svm_poly_model, media_1_test),
+            predict(svm_poly_model, media_1_test, type = "prob")) #性能
+head(svm_poly_performance, 3)
+
+classification_metrics(svm_poly_performance,truth = useinternet, estimate=.pred_class,event_level = "second")
+```
+
+
+#  决策树
+
+
+## 算法原理
+
+- 模仿人类做决策的过程（一系列“如果...就...”问题）。
+决策树通过递归分割数据构建树形结构，核心是**特征选择**和**停止条件**。
+- 从特征出发，分割数据集
+- 从哪个特征开始分割呢？ID3算法：最大信息增益
+
+优点：直观易解释（像流程图）。
+缺点：容易过拟合（死记硬背训练数据，遇到新数据就错）。
+
+### 特征选择方法
+
+- **ID3算法**：使用信息增益
+  $$
+  \text{InfoGain}(D,A) = H(D) - \sum_{v}\frac{|D_v|}{|D|}H(D_v)
+  $$
+  其中 $H(D)=-\sum p\log p$ 是信息熵
+
+### 分割停止条件
+
+1. 节点样本数小于阈值
+2. 信息增益小于阈值
+3. 达到最大深度（`tree_depth`）
+
+
+```{r}
+
+dt_model <- decision_tree(tree_depth = 30) %>% 
+  set_mode("classification") %>% 
+  set_engine("rpart") %>% 
+  fit_xy(x=media_1_train %>% select(gender,age,education),y =media_1_train$useinternet)
+dt_performance <- media_1_test %>% select(useinternet) %>% 
+  bind_cols(predict(svm_model,media_1_test),
+            predict(svm_model,media_1_test,type = "prob"))
+head(dt_performance,2)
+# Calculate classification metrics
+metrics(
+  dt_performance,
+  truth = useinternet,        # True labels
+  estimate = .pred_class,     # Predicted class labels
+  .pred_user                  # Probability estimates for the "user" class
+)
+```
+
+```{r}
+# install.packages("rpart.plot")  # 如果尚未安装
+library(rpart.plot)
+dt_info <- extract_fit_engine(dt_model)
+
+
+# 调整图形大小和边距
+par(mfrow = c(1, 1), mar = c(1, 1, 3, 1))  # 使用支持中文的字体)  # 下、左、上、右边距
+
+rpart.plot(
+  dt_info,
+  type = 4,           # 显示分支比例和类别分布
+  extra = 101,        # 显示节点样本数和类别比例
+  fallen.leaves = TRUE,  # 叶子节点不垂直对齐
+  roundint = FALSE,  # 明确禁止整数舍入检查
+  box.palette = "Blues",
+  shadow.col = "gray",
+  nn = TRUE,          # 显示节点编号
+  main = "Decision Tree Model",
+  cex.main = 1.5,     # 标题字体大小
+  branch = 0.6,       # 分支角度
+  gap = 0.15           # 节点间距
+)
+```
+
+
+# 随机森林
+
+- 通过“集体投票”提升决策树的准确性。
+- 集成学习的一种：bagging（装袋法，Bootstrap Aggregating）。通过构建多个决策树并综合它们的结果来提高预测性能和控制过拟合。
+- 从原始数据集中进行有放回的抽样（bootstrap sampling）来创建多个与原始数据集大小相等的训练集（装袋）
+- 对于每个训练集，构建一个决策树，也就是基学习器在构建每个决策树时，每次分裂节点时只考虑特征的一个随机子集，而不是所有特征。（特征随机选择）
+- 对于分类问题，随机森林通过投票来决定最终的类别。对于回归问题，随机森林通过取平均值来得到最终的预测结果
+
+  优点：抗过拟合、适合高维数据。
+  缺点：不如单棵树好解释
+
+## 算法原理
+
+随机森林通过**Bagging**和**特征随机性**构建多棵决策树：
+
+1. **Bootstrap抽样**：从原始数据有放回抽样创建多个子集
+2. **特征随机选择**：每个节点分裂时随机选择部分特征（通常 $\sqrt{p}$ 个）
+3. **投票机制**：所有树的预测结果通过投票决定最终输出（民主表决）
+
+## 关键参数
+
+| 参数       | 作用                  | 典型值          |
+|------------|-----------------------|-----------------|
+| `trees`    | 森林中树的数量        | 100-500         |
+| `mtry`     | 每次分裂的特征数      | $\sqrt{p}$      |
+| `min_n`    | 节点最小样本数        | 5-20            |
+
+
+```{r}
+library(xgboost)
+x_train = media_1_train %>% 
+  select(gender,age,education ) %>% 
+  mutate(gender =as.numeric(gender) -1)
+bt_model <- boost_tree(trees=15) %>% 
+  set_mode("classification") %>% 
+  set_engine("xgboost") %>% 
+  fit_xy(x=x_train,y =media_1_train$useinternet)
+bt_performance <- media_1_test %>% select(useinternet) %>% 
+  bind_cols(predict(bt_model,media_1_test %>% mutate(gender =as.numeric(gender) -1)),
+            predict(bt_model,media_1_test %>% mutate(gender =as.numeric(gender) -1),type = "prob"))
+head(bt_performance,2)
+# Calculate classification metrics
+metrics(
+  bt_performance,
+  truth = useinternet,        # True labels
+  estimate = .pred_class,     # Predicted class labels
+  .pred_user                  # Probability estimates for the "user" class
+)
+```
+
+# 提升树（Boosting Tree）
+
+- 通过“不断修正错误”逐步优化模型。
+  - 先训练一棵树，计算它的错误，下一棵树重点学习这些错误。
+  - 重复这个过程，像“学生反复做错题直到掌握”。
+  
+  优点：精度高、灵活。
+  缺点：需要调参，计算量大。
+
+## 核心思想
+
+提升树属于集成学习方法，通过**迭代训练多个弱学习器**（通常是浅层决策树），并**加权组合**它们的预测结果。其核心特点是：
+
+1. **顺序训练**：每棵树基于前一棵树的残差进行训练
+2. **误差修正**：后续模型专注于修正前序模型的错误
+3. **加权投票**：最终预测是所有树结果的加权和
+
+## 数学表达
+
+对于第$m$次迭代的模型：
+$$
+F_m(x) = F_{m-1}(x) + \rho_m h_m(x)
+$$
+其中：
+- $h_m(x)$：第$m$棵树的预测
+- $\rho_m$：学习率（收缩系数）
+
+## 损失函数优化
+
+通过梯度下降最小化损失函数$L$：
+$$
+\rho_m, h_m = \arg\min_{\rho,h}\sum_{i=1}^n L(y_i, F_{m-1}(x_i) + \rho h(x_i))
+$$
+
+
+## 关键参数说明
+| 参数          | 作用                          | 推荐调整范围     |
+|---------------|-------------------------------|------------------|
+| `trees`       | 树的数量                      | 50-1000          |
+| `learn_rate`  | 每棵树的贡献权重               | 0.01-0.3         |
+| `tree_depth`  | 单棵树的最大深度              | 3-8              |
+| `min_n`       | 叶节点最小样本数              | 5-20             |
+
+## 主要变体对比
+
+| 算法         | 特点                          | 损失函数          |
+|--------------|-------------------------------|-------------------|
+| AdaBoost      | 调整样本权重                  | 指数损失          |
+| Gradient Boosting | 直接优化梯度方向            | 任意可导损失      |
+| XGBoost       | 加入正则化项，二阶泰勒展开    | 自定义损失        |
+
+
+```{r}
+
+# install.packages("xgboost")
+# library(xgboost)
+x_train=media_1_train %>% select(gender,age,education) %>% mutate(gender = as.numeric(gender) - 1) 
+bt_model <- boost_tree(trees = 15) %>%
+  set_mode("classification") %>% 
+  set_engine("xgboost") %>% 
+  fit_xy(x=x_train,y=media_1_train$useinternet)
+bt_performance <- media_1_test %>% select(useinternet) %>%
+    bind_cols(predict(bt_model, media_1_test%>% mutate(gender = as.numeric(gender) - 1) ),
+            predict(bt_model, media_1_test%>% mutate(gender = as.numeric(gender) - 1) , type = "prob")) #性能
+head(bt_performance, 2)
+
+classification_metrics(bt_performance,truth = useinternet, estimate=.pred_class,event_level = "second")
+```
+
+
+| 算法          | 适用场景               | R包/函数           | 优点                  |
+|---------------|------------------------|--------------------|-----------------------|
+| 逻辑回归       | 二分类概率预测         | `glm()`            | 结果可解释            |
+| SVM           | 小样本高维数据         | `e1071::svm()`     | 边界清晰              |
+| 决策树         | 需要可视化解释         | `rpart()`          | 直观易懂              |
+| 随机森林       | 通用高精度分类         | `randomForest()`   | 抗噪声能力强          |
+| XGBoost       | 结构化数据竞赛         | `xgboost::xgb.train()` | 精度极高          |
+

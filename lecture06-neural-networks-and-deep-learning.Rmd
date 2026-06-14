@@ -1,0 +1,257 @@
+---
+title: "Lecture 06 神经网络与深度学习"
+author:
+  - Xiaozhen Wu
+documentclass: ctexart
+geometry: "left=2.5cm,right=2cm,top=3cm,bottom=2.5cm"
+output:
+  rticles::ctex:
+    fig_caption: yes
+    number_sections: yes
+    toc: yes
+classoption: "hyperref,"
+---
+
+
+# 神经网络
+
+大数据时代的重要三个东西：数据、算力、算法。
+
+## 神经元
+- 神经网络的基本单位是神经元
+- 所以最初它都是以人为目的的，把人当成模板，开始蹭人生物学，首先第一个人的大脑的活动是包括神经的传递。神经元与神经元之间作用机制极为复杂，生物学还没弄清，但是计算机领域却将其用于神经网络。
+
+## MP 模型
+- 神经元接收到的总输入值域将与神经元的阈值进行比较。
+- 我们需要调整不同权重，决定了它对不同信号的反应，也就人对不同信号的感知不一样。人的训练并不改变神经元，而是调整阈值，也就是对信号的敏感性。
+
+![MP模型](img/MP_model.png)
+## 激活函数
+
+- sigmoid：g(z)=
+1
+1+e−z
+ 
+,导数g′(z)=g(z)(1−g(z))
+
+Tanh：g(z)=
+ez−e−z
+ez+e−z
+ 
+，导数g′(z)=1−g2(z)
+
+Relu：f(z)=max(0,z)，导数g′(z)={ 
+1,	 if z>0
+0,	 if z<0
+
+
+## 神经网络
+
+
+## 感知机
+- 逻辑计算
+
+
+## 多层网络
+- 
+
+## BP神经网络
+
+
+
+```{r}
+# install.packages("keras3")
+library("keras3")
+library("reticulate")
+```
+
+
+```{r}
+set.seed(206)
+library(keras3)
+mnist <- dataset_mnist()#加载数据
+#如果下载不动就用我发的本地的mnist.npz，放到 mac：~/.keras/datasets/。
+#Win：C:\Users\<你的用户名>\.keras\datasets\。如果没有datasets文件夹需要创建
+train_images_raw <- mnist$train$x #使用keras里面的数据
+train_labels_raw <- mnist$train$y
+test_images_raw<- mnist$test$x
+test_labels_raw <- mnist$test$y
+dim(train_images_raw)#查看数据维度，三维张量
+```
+```{r}
+# install.packages(c("torch","torchvision","torchdatasets"))
+library(torch)
+tensor <- torch_tensor(c(1,2,3))
+
+print(tensor)
+```
+# 电影评论
+```{r}
+set.seed(206)
+library(keras3) # imdb电影数据库5万个评论，两万五训练评论。每个评论
+imdb <- dataset_imdb(num_words = 10000) # 加载数据，只保留前10000个常见词
+# zeallot 多值运算符
+c(c(imdb_train_data_raw, imdb_train_labels_raw),c(imdb_test_data_raw, imdb_test_labels_raw)) %<-% imdb 
+str(imdb_train_data_raw[[1]]) # 数据是评论列表，每个数据是单词索引列表
+```
+
+```{r}
+word_index_map <- datasets_imdb_word_index() # 获取单词到整数索引的映射表
+
+reverse_word_lookup <- setNames(
+  names(word_index_map),
+  as.character(as.integer(word_index_map) +3 )
+  
+  
+)
+
+reverse_word_lookup["0"] <- "<PAD"
+reverse_word_lookup["1"] <- "<STAR>"
+reverse_word_lookup["2"] <- "<UNK>"
+
+decoded_review_words <- purrr::map_chr(imdb_data_raw[[1]],function(token_id){
+  word <- reverse_word_lookup[[as.character(token_index)]]
+  if(is.null(word)) "?" else word
+
+  
+}) # 没写完
+
+print(decoded_review_words)
+cat(paste(decoded_review_words,collapse= " "),"\n")
+
+
+vectorize_seq <- function(seq,dimensions=10000){# one-shot编码
+  results <- matrix(0,nrow = length(seq),ncol = dimension) # 初始化一个全0矩阵
+  for ( i in 1:length(seq)){
+    results[i, seq[[i]]] <- 1
+  }
+  results
+}
+
+imdb_x_train <- vectorize_seq(imdb_train_data_raw)
+imdb_x_test <- vectorize_seq(imdb_test_data_raw)
+str(imdb_x_train[1,])
+
+imdb_y_train <- as.numeric(imdb_train_labels_raw)
+imdb_y_test <- as.numeric(imdb_test_labels_raw)
+
+```
+
+```{r}
+## 构建网络
+### 模型定义与编译
+model_1 <- keras_model_squential(input_shape = c(10000)) %>% 
+  layer_dense(units = 16,activation = "relu") %>% 
+  layer_dense(units = 16,activation = "sigmoid") %>% 
+  layer_dense(units =1,activation = "relu")
+model_1 %>% complie(
+  optimizer = optimizer_rmsprop(), # 优化算法
+  loss = "binary_crossentroy", # 二分类问题
+  metrics = c("accuracy"),
+)
+
+history_1 <- model_1 %>% fit(imdb_x_train,imdb_y_train,
+                           epoch=20,
+                           batch_size =512,
+                           validation_split =0.2)
+
+plot(history_1)
+
+
+model_2 <- keras_model_squential(input_shape = c(10000)) %>% 
+  layer_dense(units = 4,activation = "relu") %>% 
+  layer_dense(units = 4,activation = "relu") %>% 
+  layer_dense(units =1,activation = "sigmoid")
+model_2 %>% complie(
+  optimizer = optimizer_rmsprop(), # 优化算法
+  loss = "binary_crossentroy", # 二分类问题
+  metrics = c("accuracy"),
+)
+
+model_3 <- keras_model_squential(input_shape = c(10000)) %>% 
+  layer_dense(units = 512,activation = "relu") %>% 
+  layer_dense(units = 512,activation = "relu") %>% 
+  layer_dense(units =1,activation = "sigmoid")
+model_3 %>% complie(
+  optimizer = optimizer_rmsprop(), # 优化算法
+  loss = "binary_crossentroy", # 二分类问题
+  metrics = c("accuracy"),
+)
+
+history_2 <- model_2 %>% fit(imdb_x_train,imdb_y_train,
+                           epoch=20,
+                           batch_size =512,
+                           validation_split =0.2)
+history_3 <- model_3 %>% fit(imdb_x_train,imdb_y_train,
+                           epoch=20,
+                           batch_size =512,
+                           validation_split =0.2)
+
+```
+
+```{r}
+
+histories <- list(
+  "Model 1 (16 units)" = history_1,
+  "Model 2 (4 units)" = history_2,
+  "Model 3 (512 units)" = history_3
+)
+
+metrics_long_df <- purr::dfr(histories, ~{
+  as.data.frame(.x$metrics) %>% 
+    mutuate(epoch = row_number())
+},.id="model" ) %>% 
+  pivot_longer(
+    cols = c(loss,val_loss,accuracy,val_accuracy),
+    names_to = "metric_name_full",
+    values_to = "metric_value"
+    
+  ) %>% 
+  mutuate(
+    metric_type = if_else(str_detect(metric_name_full,"loss"),"Loss","Accuracy"),
+    data_type = if_else(str_detect(metric_name_full,"^val_"),"Validation","Training"),
+    model = factor(model,levels = names(histories))
+  )
+head(metrics_long_df)
+
+
+```
+
+## 正则化
+过拟合较多，如何解决过拟合问题，考虑正则化。
+```{r}
+model_4 <- keras_model_squential(input_shape = c(10000)) %>% 
+  layer_dense(units = 16,kernel_regularizer = regularizer_l2(0.001),activation = "relu") %>% 
+  layer_dense(units = 16,kernel_regularizer = regularizer_l2(0.001),activation = "relu") %>% 
+  layer_dense(units =1,activation = "sigmoid")
+model_4 %>% complie(
+  optimizer = optimizer_rmsprop(), # 优化算法
+  loss = "binary_crossentroy", # 二分类问题
+  metrics = c("accuracy"),
+)
+history_4 <- model_4 %>% fit(imdb_x_train,imdb_y_train,
+                           epoch=20,
+                           batch_size =512,
+                           validation_split =0.2)
+```
+
+
+```{r}
+model_5 <- keras_model_squential(input_shape = c(10000)) %>% 
+  layer_dense(units = 16,activation = "relu") %>% 
+  layer_dropout(rate=0.5) %>% 
+  layer_dense(units = 16,activation = "relu") %>% 
+  layer_dropout(rate=0.5) %>% 
+  layer_dense(units =1,activation = "sigmoid")
+model_5 %>% complie(
+  optimizer = optimizer_rmsprop(), # 优化算法
+  loss = "binary_crossentroy", # 二分类问题
+  metrics = c("accuracy"),
+)
+history_4 <- model_4 %>% fit(imdb_x_train,imdb_y_train,
+                           epoch=20,
+                           batch_size =512,
+                           validation_split =0.2)
+
+```
+

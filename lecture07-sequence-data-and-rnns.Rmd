@@ -1,0 +1,32 @@
+---
+title: "Lecture 07 "
+author:
+  - Xiaozhen Wu
+documentclass: ctexart
+geometry: "left=2.5cm,right=2cm,top=3cm,bottom=2.5cm"
+output:
+  rticles::ctex:
+    fig_caption: yes
+    number_sections: yes
+    toc: yes
+classoption: "hyperref,"
+---
+
+# 序列数据
+
+# slot filling
+
+
+命名实体识别
+- 实体库：存储实体表（地点、时间），各命名实体之间的关系
+- 问题
+  - 字典里面有医院，但是没有湖北省妇幼医院，甚至人们也不会说全民，只会说省妇幼
+  - 实体的变化也特别快
+- 靠人力标注，比如百度高德地图；没有条件就只能无监督学习结合有监督学习。
+
+梯度消失和梯度爆炸
+- 层数多的神经网络可能导致趋于0的数最后相乘近乎等于0，大于的值也类似。
+- Relu代替sigmod函数，截断，但也没有完全解决。
+- LSTM 网络将长短期记忆引入。
+
+

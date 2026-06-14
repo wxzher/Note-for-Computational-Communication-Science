@@ -1,0 +1,428 @@
+---
+title: "Lecture 03"
+author:
+  - Xiaozhen Wu
+documentclass: ctexart
+geometry: "left=2.5cm,right=2cm,top=3cm,bottom=2.5cm"
+output:
+  rticles::ctex:
+    fig_caption: yes
+    number_sections: yes
+    toc: yes
+classoption: "hyperref,"
+---
+
+资料：<https://bookdown.org/wangminjie/R4DS/> \# 描述性统计
+
+# 基本指标
+
+-   `mutate()` adds new variables that are functions of existing variables
+-   `select()`picks variables based on their names.
+-   `filter()` picks cases based on their values.
+-   `summarise()` reduces multiple values down to a single summary.
+-   `arrange()` changes the ordering of the rows.
+-   `group_by()`allows you to perform any operation “by group”
+
+```{r}
+library(tidyverse) # load package
+## 1. read the data
+smd<- read_csv("data/social_media_data.csv", col_types = cols(
+  date = col_date(format = "%Y-%m-%d"),  likes = col_integer(),
+  views = col_integer(),  comments = col_integer(),
+  shares = col_integer())) %>%  # reformat the column type
+  filter(platform != "NonExistingPlatform") %>% # filter the data
+  drop_na() # drop the data contained NA
+summary(smd)
+
+## 2. calculate the mean and SD
+
+# mean
+smd %>% 
+  summarise(mean_likes = mean(likes,na.rm = TRUE))
+# SD
+smd %>%
+  summarise(sd_likes = sd(likes))
+# calculate all the integer type column data
+smd %>% 
+  summarise(across(where(is.numeric),mean))
+
+## 3. calculate the median and quantile
+smd %>% 
+  summarise(med_likes = median(likes))
+
+smd %>% 
+  summarise(qua_likes = quantile(likes,probs = c(0.25,0.5,0.75)))
+
+## 4.calculate the max and min number
+
+smd %>% 
+  summarise(max_likes = max(likes))
+smd %>% 
+  summarise(min_likes = min(likes))
+```
+
+# 探索性统计分析
+
+-   当利用group_by()通过多个变量进行分组时，会按顺序形成一个从上到下的嵌套结构
+-   而在使用summarize()函数对数据进行汇总时，summize()需要知道在汇总结束后如何处理该排序结构
+-   如果不能告诉summarize()如何处理该结构则会出现报错的情况
+-   `.groups`的主要参数有4个：
+    -   drop_last：汇总结束后，将当前数据集的最低一级分组结构删除
+    -   drop：汇总结束后，将当前数据集所有的分组结构删除，数据集回到之前未分组的状态
+    -   keep：汇总结束后，保留数据集当前的分组结构，即当前的分组状态
+    -   rowwiese：字面上理解是每一行作为一组，实际上是指将原有的分组结构删除，以汇总变量作为依据重新分组
+
+```{r}
+# 发帖类型的绝对数量和相对比例
+smd %>%
+  group_by(post_type) %>%
+  summarise(frequency = n()) %>% #各类型频数
+  mutate(ratio = frequency / sum(frequency)) #各类型占比
+
+# 平台的绝对数量和相对比例
+smd %>%
+  group_by(platform) %>%
+  summarise(frequency = n()) %>% #各类型频数
+  mutate(ratio = frequency / sum(frequency)) #各类型占比
+
+# 平台和发帖类型交叉分析
+smd %>%
+  group_by(platform, post_type) %>%
+  summarise(frequency=n(),.groups = "drop") %>%
+  pivot_wider(values_from="frequency",names_from="post_type") #转换为宽表格
+
+# 不同平台上不同类型帖子的平均点赞数
+smd %>%
+  group_by(platform,post_type) %>%
+  summarise(mean_likes=mean(likes, na.rm = TRUE),.groups = "drop")%>%
+  pivot_wider(values_from="mean_likes",names_from="post_type") #转换为宽表格
+```
+
+# 描述性可视化
+
+```{r }
+# 发帖类型条形图
+library(ggthemr) 
+# install.packages("devtools")
+# devtools::install_github('cttobin/ggthemr')
+ggthemr("dust")
+ggplot(data=smd) +
+  geom_bar(mapping = aes(x= post_type))
+```
+
+```{r }
+# 评论数量直方图
+ggplot(data=smd) +
+  geom_histogram(mapping = aes(x= comments),bins = 20,color = "black")+
+  labs(title = "20个区间的直方图", x = "评论数", y = "数量")
+```
+
+-   `fct_reorder(.f, .x, .fun = median, ..., .desc = FALSE)`
+
+-   `fct_reorder2(.f, .x, .y, .fun = last2, ..., .desc = TRUE)`
+
+    -   fct_reorder()就是根据另外「一个」变量（即参数.x）的统计特征（由参数.fun指定，默认为中位数）对因子变量（即参数.f）进行重排序，默认为升序（即.desc = FALSE）
+
+-   `aes(x, y, ...)`是映射函数
+
+    -   x：x向量，将数据映射到本图层的x轴
+    -   y：y向量，将数据映射到本图层的y轴
+    -   …：其他向量，将数据映射到本图层的其他几何要素上
+
+```{r }
+#  不同类型帖子上的评论数箱线图
+smd %>%
+  mutate(type = fct_reorder(post_type, comments, median)) %>%
+  ggplot(aes(y=type, x=comments)) +
+  geom_point() +
+  geom_boxplot() +
+  labs(title = "不同类型帖子评论数", x = "评论数", y = "帖子类型")
+```
+
+```{r}
+# 日均评论数折线图
+smd %>%
+  group_by(date) %>%
+  summarise(ave_comments=mean(comments)) %>% 
+  ggplot(aes(x=date, y=ave_comments))+
+  geom_line() + 
+  xlab("日期") + 
+  ylab("日均评论数")
+```
+
+-   宽表格变长表格，需要用到`pivot_longer(data,cols, names_to = "name",values_to = "value")`。
+-   长表格变宽表格，，需要用 `pivot_wider(names_from,values_from,names_prefix)`。
+
+```{r}
+# 日均评论数和日均分享数折线图
+smd_combined <- smd %>%  
+  group_by(date) %>%
+  summarise(ave_comments=mean(comments),
+            ave_shares=mean(shares),ave_views=mean(views),ave_likes=mean(likes)) 
+
+smd_long <- smd_combined %>%  pivot_longer(-date, names_to="kpi", values_to="count") %>% 
+  filter(kpi %in% c("ave_comments","ave_shares"))
+
+ggplot(smd_long, aes(x=date, y=count,color=kpi))+
+  geom_line() + 
+  labs( x = "日期", y = "数量")
+```
+
+ggplot的分面：`facet_grid()`,按行/列 - create a grid of graphs, by rows and columns - use vars() to call on the variables - adjust scales with scales = "free"
+
+ggplot的分面：`facet_wrap()` - create small multiples by “wrapping” a series of plots - use vars() to call on the variables - nrow and ncol arguments for dictating shape of grid
+
+其中facet_wrap和facet_grid不同在于facet_wrap是基于一个因子进行设置，facets表示形式为：~变量（~单元格）
+
+而facet_grid是基于两个因子进行设置，facets表示形式为：变量~变量（行~列），如果把一个因子用点表示，也可以达到facet_wrap的效果，也可以用加号设置成两个以上变量
+
+例如：变量+变量\~变量 的形式，表示对三个变量设置分面。
+
+```{r}
+#  日均评论数和日均分享数多图
+ggplot(smd_long,aes(x=date, y=count,color=kpi))+
+  geom_line() + 
+  facet_grid(rows =vars(kpi)) + # facet_grid(kpi~.)
+  labs( x = "日期", y = "数量")
+```
+
+```{r}
+# 变量间关系折线图
+smd_combined %>% 
+  ggplot(aes(ave_comments, ave_shares)) +
+  geom_point() +
+  geom_smooth(method = lm)
+```
+
+```{r }
+# 相关性计算
+cor.test(smd_combined$ave_comments,
+         smd_combined$ave_shares,
+         method = "pearson")
+smd_combined %>% select(-date) %>% cor() 
+```
+
+```{r }
+smd_heated <- smd %>% 
+  select(platform, post_type, likes) %>%
+  group_by(platform, post_type) %>%
+  summarise(ave_likes = mean(likes),.groups = "drop") #分平台、类型的平均点赞数
+ggplot(smd_heated,aes(x = platform,y=fct_rev(post_type),fill = ave_likes)) + 
+  geom_tile()+
+  scale_fill_gradient2(midpoint = median(smd_heated$ave_likes))+
+  labs(x = "paltform", y ="type")
+```
+
+# 回归分析
+
+## 单变量回归
+
+```{r}
+#  年龄和每周阅读报纸的天数
+media <- read_csv("data/media.csv") %>% 
+  mutate(gender = as.factor(gender), newspaper=as.numeric(newspaper)) %>% # 因子型、数值型
+   drop_na() # 去空值
+media %>%
+  ggplot(aes(x = education, y = newspaper)) +
+  geom_point()
+```
+
+```{r}
+#  回归
+mod1 <- lm(formula = newspaper ~ education, data = media)
+summary(mod1)
+```
+
+```{r}
+media %>% mutate(pred=predict(mod1,media),error=abs(pred-newspaper)) %>%
+  select(error) %>%
+  summary()
+```
+
+```{r}
+new_data = tibble(education = 1:7)
+new_data %>% mutate(pred=predict(mod1,new_data))
+```
+
+## 多变量回归
+
+```{r}
+#  回归
+mod2 <- lm(formula = newspaper ~ education+age, data = media)
+mod2
+summary(mod2)
+```
+
+```{r}
+library(broom) # 安装、加载broom包
+tidy(mod2) #输出主要信息，系数、t值
+glance(mod2) #输出summary的模型显著性，如F统计量、残差
+augment(mod2) #输出信息添加回数据集中，拟合值、残差
+```
+
+```{r}
+mod2 %>%
+  tidy(conf.int = TRUE) %>%  #系数的置信区间
+  filter(!term %in% c("(Intercept)")) %>% #去掉截距
+  ggplot(aes(x = reorder(term, estimate),
+    y = estimate, ymin = conf.low, ymax = conf.high
+  )) +
+  geom_pointrange() +
+  coord_flip() +
+  labs(x = "", y = "OLS 估计")
+```
+
+## 分类变量
+
+```{r}
+media %>%
+  mutate(gender = factor(gender, labels = c("女", "男"))) %>% 
+  ggplot(aes(x = gender, y = newspaper)) +
+  geom_boxplot(color = "black" ) +  # 设置箱线图的边框为黑色
+  labs(x = "性别", y = "每周阅读报纸天数")
+```
+
+```{r}
+#  教育、性别也可以看作分类变量，前者还是有序分类
+mod3 <- lm(formula = newspaper ~ gender, data = media)
+tidy(mod3)
+```
+
+# 双样本t检验
+
+-   要求方差对齐
+-   要求正态分布
+
+```{r}
+mod_t1 <- t.test(
+  newspaper~ gender, 
+  data = media, 
+  var.equal = TRUE    # `假定两个样本方差是否相等
+)
+tidy(mod_t1)
+tidy(mod3)#对比回归结果
+
+
+```
+
+## T检验条件
+
+```{r}
+
+# 正态检验
+media %>%
+  group_by(gender) %>%
+  summarise(shapiro_test = shapiro.test(newspaper)$p.value) %>%
+  mutate(significant = ifelse(shapiro_test > 0.05, "正态分布", "非正态分布"))
+```
+
+```{r}
+# 方差齐性
+library(car) # 安装、加载必要的包
+media %>% 
+  leveneTest(newspaper ~ gender, data = .) %>%
+  tidy() %>% 
+  mutate(significant = ifelse(p.value > 0.05, "方差对齐", "方差不齐"))
+```
+
+```{r}
+# 使用非参数检验
+# 使用Mann-Whitney U检验
+media %>% 
+  wilcox.test(newspaper ~ gender,data=.) %>% 
+  tidy() %>% 
+  mutate(significant = ifelse(p.value > 0.05, "无差异", "有差异"))
+```
+
+## 多次t检验
+
+
+
+```{r}
+# 检验多重条件
+media %>% 
+  mutate(education = as.factor(education)) %>% 
+  ggplot(aes(x = education, y = newspaper, fill=gender)) +
+  geom_boxplot(position = position_dodge(0.8),color = "black") +
+  geom_jitter(position = position_jitterdodge()) +
+  scale_x_discrete(expand = expansion(mult = c(0.3, 0.3))) 
+```
+
+```{r}
+media %>%
+  mutate(education = as.factor(education)) %>% 
+  group_by(education) %>%
+  group_modify(
+    ~ t.test(newspaper ~ gender,data = .x, var.equal = TRUE) %>%
+     broom::tidy()
+  )
+```
+
+```{r}
+library(rstatix)
+media %>%
+  group_by(education) %>%
+  rstatix::t_test(newspaper ~ gender, var.equal = TRUE)
+```
+
+# 方差分析
+
+-   如果分类变量超过两个水平，那么t检验可以用配对t检验，但是依然是两两检验
+-   如果关心整个分类变量所有水平是否存在差异，那么应该用方差分析
+
+| 自变量 | 组数      | 因变量 | 分析方法 |
+|--------|-----------|--------|----------|
+| 定类   | 2组       | 定量   | t检验    |
+| 定类   | 2组或多组 | 定量   | 方差分析 |
+| 定类   | 2组或多组 | 定类   | 卡方检验 |
+
+## 单因素方差分析
+
+```{r}
+aov_1 <- media %>% aov(newspaper ~ gender,data=.)
+tidy(aov_1)
+tidy(mod_t1)#对比t检验结果
+tidy(mod3)#对比回归结果
+glance(mod3)#对比回归结果
+```
+
+## 双因素方差分析
+
+```{r}
+aov_2 <- media %>%mutate(education=as.factor(education)) %>% 
+  aov(newspaper ~ education+gender,data=.)
+tidy(aov_2)
+```
+
+```{r}
+aov_2 %>% TukeyHSD(which = "education") %>% tidy() #多重比较看看到底哪两个有差异
+```
+
+## 交互效应
+
+```{r}
+aov_3 <- media %>%mutate(education=as.factor(education)) %>% 
+  aov(newspaper ~ education*gender,data=.)
+tidy(aov_3)
+```
+
+# rstatix方差分析
+
+```{r}
+# 单因素方差分析
+media %>% 
+  anova_test(newspaper ~ gender)
+
+tidy(aov_1)#对比基础包
+
+# 双因素方差分析
+media %>%mutate(education=as.factor(education)) %>% 
+  anova_test(newspaper ~ education+gender)
+tidy(aov_2)
+
+# 交互效应
+media %>%mutate(education=as.factor(education)) %>% 
+  anova_test(newspaper ~ education*gender)
+tidy(aov_3)
+
+```

@@ -1,0 +1,267 @@
+---
+title: "Lecture 08 深度学习 "
+author:
+  - Xiaozhen Wu
+documentclass: ctexart
+geometry: "left=2.5cm,right=2cm,top=3cm,bottom=2.5cm"
+output:
+  rticles::ctex:
+    fig_caption: yes
+    number_sections: yes
+    toc: yes
+classoption: "hyperref,"
+---
+
+```{r}
+library(keras3)
+set.seed(206)
+mnist <- dataset_mnist()
+
+# 加载数据
+train_images_raw <- mnist$train$x
+train_labels_raw <- mnist$train$y
+test_images_raw <- mnist$test$x
+test_labels_raw <- mnist$test$y
+
+# 正确重塑维度为四维张量（样本数, 高度, 宽度, 通道数）
+train_images_4d <- array_reshape(train_images_raw, c(nrow(train_images_raw), 28, 28, 1)) / 255
+test_images_4d <- array_reshape(test_images_raw, c(nrow(test_images_raw), 28, 28, 1)) / 255
+
+# 转换标签为分类格式
+train_labels <- to_categorical(train_labels_raw)
+test_labels <- to_categorical(test_labels_raw)
+
+dim(train_images_4d)
+```
+
+```{r}
+# 定义CNN模型（修正最后一层输出维度）
+cnn_model <- keras_model_sequential(input_shape = c(28, 28, 1)) %>% 
+  layer_conv_2d(filters = 32, kernel_size = c(3, 3), activation = "relu") %>% 
+  layer_max_pooling_2d(pool_size = c(2, 2)) %>% 
+  layer_conv_2d(filters = 64, kernel_size = c(3, 3), activation = "relu") %>% 
+  layer_max_pooling_2d(pool_size = c(2, 2)) %>%
+  layer_conv_2d(filters = 64, kernel_size = c(3, 3), activation = "relu") %>% 
+  layer_flatten() %>% 
+  layer_dense(units = 64, activation = "relu") %>% 
+  layer_dense(units = 10, activation = "softmax")  # 关键修正：输出10个类别
+
+# 查看模型结构
+summary(cnn_model)
+
+# 编译并训练模型
+cnn_model %>% compile(
+  optimizer = "rmsprop",
+  loss = "categorical_crossentropy",
+  metrics = c("accuracy")
+) %>% fit(
+  train_images_4d, train_labels,
+  epochs = 5, 
+  batch_size = 64,
+  validation_split = 0.2
+)
+
+# 评估模型
+cnn_results <- cnn_model %>% evaluate(test_images_4d, test_labels)
+print(cnn_results)
+```
+
+
+```{r}
+# 数据预处理：将图像数据重塑为二维矩阵并归一化
+train_images <- array_reshape(train_images_raw, c(nrow(train_images_raw), 28 * 28)) %>% 
+  sweep(2, 255, `/`) # 转换为[0,1]区间的double型
+
+test_images <- array_reshape(test_images_raw, c(nrow(test_images_raw), 28 * 28)) %>% 
+  sweep(2, 255, `/`) # 转换为[0,1]区间的double型
+
+# 定义神经网络结构
+nn1 <- keras_model_sequential(input_shape = c(28 * 28)) %>% # 明确指定输入形状
+  layer_dense(units = 512, activation = "relu") %>% 
+  layer_dense(units = 10, activation = "softmax") # 后续层不需要再指定输入形状
+
+# 编译模型
+nn1 %>% compile(
+  optimizer = optimizer_rmsprop(), # 优化算法
+  loss = "categorical_crossentropy", # 损失函数
+  metrics = c("accuracy") # 性能指标
+)
+
+# 训练模型
+nn1 %>% fit(
+  train_images, train_labels,
+  epochs = 5, batch_size = 64, # 批次大小
+  validation_split = 0.2
+)
+
+# 评估模型在测试集上的表现
+nn1_results <- nn1 %>% evaluate(test_images, test_labels)
+nn1_results
+```
+## 图像处理
+
+```{r}
+
+# 设置原始数据和基础路径
+original_data_dir = "/Users/wuxiaozhen/Documents/03L_Codes/Note_for_CCS/data/dogs-vs-cats/train"
+
+base_dir <- "/Users/wuxiaozhen/Documents/03L_Codes/Note_for_CCS/data/dogs-vs-cats-small"
+
+# 创建主目录结构
+dir.create(base_dir) # 创建基础文件夹
+train_dir <- file.path(base_dir, "train"); dir.create(train_dir) # 训练集文件夹
+validation_dir <- file.path(base_dir, "validation"); dir.create(validation_dir) # 验证集文件夹
+test_dir <- file.path(base_dir, "test"); dir.create(test_dir) # 测试集文件夹
+
+# 创建动物分类子目录
+train_cats_dir <- file.path(train_dir, "cats"); dir.create(train_cats_dir) # 训练集-猫
+train_dogs_dir <- file.path(train_dir, "dogs"); dir.create(train_dogs_dir) # 训练集-狗
+validation_cats_dir <- file.path(validation_dir, "cats"); dir.create(validation_cats_dir) # 验证集-猫
+validation_dogs_dir <- file.path(validation_dir, "dogs"); dir.create(validation_dogs_dir) # 验证集-狗
+test_cats_dir <- file.path(test_dir, "cats"); dir.create(test_cats_dir) # 测试集-猫
+test_dogs_dir <- file.path(test_dir, "dogs"); dir.create(test_dogs_dir) # 测试集-狗
+
+# 复制猫的训练图片（示例显示前1000张）
+cnames_train <- paste0("cat.", 1:1000, ".jpg") # 生成训练集猫图片文件名
+file.copy(file.path(original_data_dir, cnames_train), 
+          file.path(train_cats_dir)) # 复制文件到目标目录
+cnames_val <- paste0("cat.", 1001:1500, ".jpg") # 生成验证集猫图片文件名
+file.copy(file.path(original_data_dir, cnames_val), 
+          file.path( validation_cats_dir)) # 复制文件到目标目录
+cnames_test <- paste0("cat.", 1501:2000, ".jpg") # 生成测试集猫图片文件名
+file.copy(file.path(original_data_dir, cnames_test), 
+          file.path(test_cats_dir)) # 复制文件到目标目录
+
+dnames_train <- paste0("dog.", 1:1000, ".jpg") # 生成验证集狗图片文件名
+file.copy(file.path(original_data_dir, dnames_train), 
+          file.path(train_dogs_dir)) # 复制文件到目标目录
+dnames_val <- paste0("dog.", 1001:1500, ".jpg") # 生成验证集狗图片文件名
+file.copy(file.path(original_data_dir, dnames_val), 
+          file.path( validation_dogs_dir)) # 复制文件到目标目录
+dnames_test <- paste0("dog.", 1501:2000, ".jpg") # 生成测试集狗图片文件名
+file.copy(file.path(original_data_dir, dnames_test), 
+          file.path(test_dogs_dir)) # 复制文件到目标目录
+```
+```{r}
+# 图像数据处理
+
+# 读取
+#install.packages("tfdatasets")
+library(tfdatasets)
+
+train_ds <- image_dataset_from_directory(
+  directory = train_dir, # 目标文件夹
+  labels = "inferred", 
+  label_mode = "int", # 从目录名推断标签，标签为整数(0,1,...)
+  image_size = c(150, 150), 
+  interpolation = "nearest", # 调整图片大小时的插值方法
+  batch_size = 20, 
+  shuffle = TRUE # 训练集通常需要打乱
+)
+# Found 2000 files belonging to 2 classes.
+
+validation_ds <- image_dataset_from_directory(
+  directory = validation_dir, 
+  labels = "inferred", 
+  label_mode = "int", 
+  image_size = c(150, 150), 
+  interpolation = "nearest",
+  batch_size = 20, 
+  shuffle = FALSE 
+)
+# Found 1000 files belonging to 2 classes.
+
+# 预处理
+normalize_image <- function(image, label) {
+  # 图像像素值通常在0-255之间，需要归一化到0-1
+  image <- tf$cast(image, tf$float32) / 255.0
+  list(image, label) # tf.data.Dataset 返回的是 list(tensor, tensor)
+}
+
+train_ds <- train_ds %>% 
+  dataset_map(normalize_image) # %>% 
+  # dataset_cache() %>% # 将数据集缓存到内存中，以便在每次 epoch 时快速加载
+  # dataset_prefetch(buffer_size = tf$data$AUTOTUNE) # 预取数据以提高性能
+
+validation_ds <- validation_ds %>% 
+  dataset_map(normalize_image) # %>% 
+  # dataset_cache() %>% 
+  # dataset_prefetch(buffer_size = tf$data$AUTOTUNE)
+```
+```{r}
+# 定义CNN模型（修正最后一层输出维度）
+cnn_model_2 <- keras_model_sequential(input_shape = c(150, 150, 3)) %>% 
+  layer_conv_2d(filters = 32, kernel_size = c(3, 3), activation = "relu") %>% 
+  layer_max_pooling_2d(pool_size = c(2, 2)) %>% 
+  layer_conv_2d(filters = 64, kernel_size = c(3, 3), activation = "relu") %>% 
+  layer_max_pooling_2d(pool_size = c(2, 2)) %>%
+  layer_conv_2d(filters = 128, kernel_size = c(3, 3), activation = "relu") %>% 
+  layer_max_pooling_2d(pool_size = c(2, 2)) %>%
+  layer_conv_2d(filters = 128, kernel_size = c(3, 3), activation = "relu") %>% 
+  layer_max_pooling_2d(pool_size = c(2, 2)) %>%
+  layer_flatten() %>% 
+  layer_dense(units = 512, activation = "relu") %>% 
+  layer_dense(units = 1, activation = "sigmoid")
+
+# 查看模型结构
+summary(cnn_model_2)
+
+
+```
+
+
+```{r}
+
+cnn_model_2 %>% compile(
+  optimizer = keras$optimizers$RMSprop(learning_rate=1e-4),
+  loss = "binary_crossentropy",
+  metrics = c("accuracy")
+) %>% fit(
+  train_ds,
+  epochs = 20, 
+  validation_data = validation_ds
+)
+
+
+```
+### 过拟合处理
+```{r}
+# 过拟合处理 - 数据增强层
+data_augmentation <- keras_model_sequential(input_shape = c(150, 150, 3)) %>%
+  layer_random_flip(mode = "horizontal") %>%  # 随机水平翻转
+  layer_random_rotation(factor = 0.2) %>%     # 在[-20%, +20%]范围内随机旋转（即-36°到+36°）
+  layer_random_translation(
+    height_factor = 0.1,  # 随机垂直平移（最多图像高度的10%）
+    width_factor = 0.1    # 随机水平平移（最多图像宽度的10%）
+  ) %>%
+  layer_random_zoom(
+    height_factor = 0.2,  # 随机缩放（放大20%到缩小20%）
+    width_factor = 0.2    # 通常height_factor和width_factor设为相同值
+  )
+```
+
+
+```{r}
+# 定义CNN模型（带数据增强和Dropout）
+cnn_model_3 <- keras_model_sequential(input_shape = c(150, 150, 3)) %>% 
+  # 数据增强层（来自图片内容）
+  data_augmentation %>% 
+  # 卷积部分
+  layer_conv_2d(filters = 32, kernel_size = c(3, 3), activation = "relu") %>% 
+  layer_max_pooling_2d(pool_size = c(2, 2)) %>% 
+  layer_conv_2d(filters = 64, kernel_size = c(3, 3), activation = "relu") %>% 
+  layer_max_pooling_2d(pool_size = c(2, 2)) %>%
+  layer_conv_2d(filters = 128, kernel_size = c(3, 3), activation = "relu") %>% 
+  layer_max_pooling_2d(pool_size = c(2, 2)) %>%
+  layer_conv_2d(filters = 128, kernel_size = c(3, 3), activation = "relu") %>% 
+  layer_max_pooling_2d(pool_size = c(2, 2)) %>%
+  # 全连接部分
+  layer_flatten() %>% 
+  layer_dense(units = 512, activation = "relu") %>% 
+  layer_dropout(rate = 0.5) %>%  # 新增Dropout层（丢弃50%神经元）
+  layer_dense(units = 1, activation = "sigmoid")  # 二分类输出
+
+# 查看模型结构
+summary(cnn_model_3)
+```
+
